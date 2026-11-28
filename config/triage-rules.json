@@ -1,0 +1,78 @@
+{
+  "_doc": "Regras de triagem usadas por scripts/triage.sh. Caminhos (paths) sao regex sobre o caminho RELATIVO A RAIZ DO PROJETO onde o achado esta (num alvo com spirit-backend/ e spirit-frontend/, 'spirit-backend/database/seeders/X.php' e testado como 'database/seeders/X.php'). Ajuste aqui (nao no script) para calibrar ruido. Ver docs/TRIAGEM.md.",
+
+  "severity_base": { "CRITICAL": 95, "HIGH": 75, "MEDIUM": 50, "LOW": 25, "INFO": 5 },
+
+  "surfaces": {
+    "exposto":            { "label": "Exposto (confirmado em ambiente)", "factor": 1.0 },
+    "segredo_versionado": { "label": "Segredo versionado",               "factor": 1.0 },
+    "publico":            { "label": "Público (rota/arquivo servido)",   "factor": 1.0 },
+    "bundle_cliente":     { "label": "Frontend (vai para o navegador)",  "factor": 0.8 },
+    "backend":            { "label": "Backend (runtime)",                "factor": 0.85 },
+    "infra":              { "label": "Infra / container / CI",           "factor": 0.6 },
+    "build_dev":          { "label": "Build/teste (não vai p/ produção)", "factor": 0.3 },
+    "doc_gerada":         { "label": "Documentação / exemplos",          "factor": 0.15 }
+  },
+
+  "paths": {
+    "doc_gerada": "^(resources/views/(scribe|scribe_admin|vendor/scribe)/|\\.scribe(_admin)?/|storage/(app/)?scribe|public/docs/|public/vendor/|docs?/api/|storage/api-docs/)",
+    "build_dev":  "^(tests?/|spec/|database/(seeders|factories)/|cypress/|e2e/|__tests__/|\\.storybook/|stories/)|(\\.test|\\.spec|\\.stories)\\.[jt]sx?$|Test\\.php$",
+    "segredo":    "(^|/)\\.env([._-][A-Za-z0-9_]+)?$|\\.(pem|key|p12|pfx|jks)$|(^|/)(id_rsa|id_ed25519|credentials(\\.json)?)$",
+    "env_prod":   "(^|/)\\.env([._-](prod|production|hom|homolog|stg|staging))?$",
+    "publico":    "^(routes/web\\.php|public/)",
+    "infra":      "(^|/)(docker-compose[^/]*\\.ya?ml|Dockerfile[^/]*|dockerfile|supervisord[^/]*\\.conf|nginx[^/]*\\.conf)$|^(\\.github|\\.gitlab|ci|infra|terraform|k8s|helm|isgribidi)/",
+    "frontend_src": "^(src|app|pages|components|public|assets)/",
+    "exemplo":    "(^|/)\\.(claude|junie|agents|cursor|windsurf|continue|codex|gemini|aider)/|(^|/)(docs?|examples?|samples?)/.*\\.(md|mdx|rst|txt)$|(^|/)(README|CHANGELOG|SKILL|AGENTS|CLAUDE)[^/]*\\.md$"
+  },
+
+  "secret_names": {
+    "_doc": "Nome da variavel antes do '=' no achado do Gitleaks. public_by_design: chave feita para ir ao navegador (score baixo). browser_exposed: segredo com prefixo que o bundler injeta no JavaScript do cliente (score alto).",
+    "public_by_design": "^(VITE_|NUXT_PUBLIC_|NEXT_PUBLIC_|REACT_APP_|MIX_|EXPO_PUBLIC_)?(PUSHER|REVERB|ABLY)_APP_KEY$|_(PUBLISHABLE|PUBLIC|SITE)_KEY$|^(VITE_|NUXT_PUBLIC_|NEXT_PUBLIC_)?SENTRY_DSN$",
+    "browser_exposed": "^(VITE_|NUXT_PUBLIC_|NEXT_PUBLIC_|REACT_APP_|MIX_|EXPO_PUBLIC_).*(SECRET|PASSWORD|PASSWD|PRIVATE|TOKEN|API_KEY|CLIENT_KEY)"
+  },
+
+  "confidence": {
+    "_doc": "Multiplicador 0..1 por ferramenta/regra. Entradas de 'rule' vencem 'tool' (vale a primeira que casar). 'rule' e 'path' (opcional, sobre o caminho relativo ao projeto) sao regex case-insensitive.",
+    "default": 0.85,
+    "tool": {
+      "audit-config": 0.5,
+      "ward": 0.8,
+      "stackshield": 0.8,
+      "laravel-static": 0.9,
+      "laravel-probe": 1.0,
+      "composer-audit": 1.0,
+      "enlightn": 0.9,
+      "kics": 0.7,
+      "checkov": 0.7,
+      "zap": 0.7,
+      "nuclei": 0.9,
+      "retire": 0.9,
+      "findsecbugs": 0.8
+    },
+    "rule": [
+      { "tool": "audit-config", "rule": "secrets/env-exposed", "path": "\\.(example|sample|dist|template|tpl)$", "value": 0.3 },
+      { "tool": "audit-config", "rule": "config/no-gitignore", "value": 0.3 },
+      { "tool": "gitleaks",     "rule": "^(aws-access-token|private-key|gcp-|github-|gitlab-|slack-|stripe-|twilio-|sendgrid-)", "value": 1.0 },
+      { "tool": "gitleaks",     "rule": "^generic-api-key$", "value": 0.8 },
+      { "tool": "gitleaks",     "rule": "^jwt$",             "value": 0.5 },
+      { "tool": "gitleaks",     "rule": "^curl-auth-",       "value": 0.3 },
+      { "tool": "ward",         "rule": "SSL/TLS verification disabled|unserialize|Raw query|DB::raw|Shell command|eval\\(|Mass assignment", "value": 1.0 },
+      { "tool": "ward",         "rule": "Bearer token hardcoded", "value": 0.3 },
+      { "tool": "ward",         "rule": "var_dump|print_r",  "value": 0.5 },
+      { "tool": "ward",         "rule": "Debug bar or Clockwork", "value": 0.4 },
+      { "tool": "audit-config", "rule": "secrets/private-key|secrets/env-exposed", "value": 0.9 }
+    ]
+  },
+
+  "_npm_build_tools_doc": "Ferramentas de build/teste. O grafo de runtime NAO atravessa esses pacotes (ex.: nuxt -> @nuxt/vite-builder -> vite: o vite e o que vem dele ficam como build).",
+  "npm_build_tools": "^(@nuxt/(vite-builder|webpack-builder|rspack-builder|devtools.*|cli|test-utils|eslint.*|module-builder|telemetry)|nuxi|unplugin.*|vite-plugin.*|vite-node|@vue/test-utils|happy-dom|jsdom|simple-git-hooks|vite|@vitejs/.*|laravel-vite-plugin|laravel-mix|rollup|@rollup/.*|webpack.*|esbuild|postcss.*|autoprefixer|tailwindcss|@tailwindcss/.*|sass|less|typescript|eslint.*|@eslint/.*|prettier.*|vitest|jest|@types/.*|@babel/.*|babel-.*|terser|concurrently|cross-env|husky|lint-staged|@vue/compiler-.*|vue-tsc|@angular-devkit/.*|@angular/cli|@angular/compiler-cli|karma.*|cypress|playwright|@playwright/.*|storybook|@storybook/.*)$",
+
+  "high_signal_secrets": "^(aws-access-token|private-key|generic-api-key|gcp-|github-|gitlab-|slack-|stripe-|twilio-|sendgrid-)|MongoDB|AWS|PrivateKey|secrets/private-key",
+
+  "priorities": [
+    { "id": "P1", "min": 80, "label": "Corrigir agora" },
+    { "id": "P2", "min": 60, "label": "Próximo ciclo" },
+    { "id": "P3", "min": 35, "label": "Backlog" },
+    { "id": "P4", "min": 0,  "label": "Baixa / provável ruído" }
+  ]
+}

@@ -1,0 +1,31 @@
+# Credenciais geradas por scripts/init-env.sh - nunca commitar
+.env
+.env.*
+!.env.example
+
+# Saida dos scans (pode conter secrets reais encontrados pelo Gitleaks/TruffleHog)
+reports/
+
+# Backups do deploy.sh (contem .env e dump do DefectDojo) e marcador de versao
+.deploy-backups/
+.deployed-version
+
+# Chaves e segredos locais
+*.pem
+*.key
+secrets.yml
+secrets-decrypted.yml
+.config/sops/
+
+# Terraform
+infra/*.tfstate
+infra/*.tfstate.*
+infra/.terraform/
+infra/terraform.tfvars
+
+# Diversos
+*.log
+.DS_Store
+
+# Codigo-fonte do cliente clonado para scan - NUNCA versionar
+repos/

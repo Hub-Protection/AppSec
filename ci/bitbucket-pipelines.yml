@@ -1,0 +1,45 @@
+# Bitbucket Pipelines - SecOps Dependency Audit
+# Copiar para: bitbucket-pipelines.yml na raiz do seu projeto
+#
+# A imagem 'secops/dep-audit:latest' abaixo NAO esta publicada em nenhum
+# registry publico - ela e construida localmente via 'make dep-audit-build'
+# (Dockerfile.dep-audit). Publique-a no seu registry antes de usar este
+# template em outro repositorio.
+
+image: secops/dep-audit:latest
+
+pipelines:
+  default:
+    - step:
+        name: "Dependency Audit"
+        caches:
+          - docker
+          - node
+          - pip
+        script:
+          - dep-audit /src --output /reports --fail-on high
+        artifacts:
+          - reports/**
+
+  # Scan com Snyk (precisa configurar SNYK_TOKEN nas variáveis do repo)
+  custom:
+    dep-audit-full:
+      - step:
+          name: "Full Dependency Audit (com Snyk)"
+          script:
+            - dep-audit /src --snyk-token $SNYK_TOKEN --output /reports --fail-on critical
+          artifacts:
+            - reports/**
+
+  # Scan semanal agendado: Bitbucket NAO suporta um bloco `schedules:` no YAML
+  # (o antigo bloco aqui era ignorado silenciosamente e nunca rodava). Para
+  # agendar, configure em Repository settings -> Pipelines -> Schedules,
+  # apontando para a pipeline custom "dep-audit-full" definida acima.
+
+definitions:
+  caches:
+    pip:
+      key:
+        files:
+          - requirements.txt
+      path: ~/.cache/pip

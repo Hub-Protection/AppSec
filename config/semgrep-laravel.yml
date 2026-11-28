@@ -1,0 +1,128 @@
+# Regras Semgrep especificas de Laravel (prefixo laravel-*), somadas ao --config auto.
+# Aparecem na secao Semgrep e na aba "Laravel — Falhas e Exposições" do relatorio.
+rules:
+  - id: laravel-raw-sql-interpolation
+    patterns:
+      - pattern-either:
+          - pattern: DB::raw("...$X...")
+          - pattern: DB::select("...$X...", ...)
+          - pattern: DB::statement("...$X...", ...)
+          - pattern: DB::unprepared("...$X...")
+          - pattern: $Q->whereRaw("...$X...", ...)
+          - pattern: $Q->selectRaw("...$X...", ...)
+          - pattern: $Q->orderByRaw("...$X...", ...)
+          - pattern: $Q->havingRaw("...$X...", ...)
+          - pattern: DB::raw("..." . $X . ...)
+          - pattern: DB::select("..." . $X . ..., ...)
+          - pattern: $Q->whereRaw("..." . $X . ..., ...)
+          - pattern: $Q->orderByRaw("..." . $X . ..., ...)
+    message: "SQL raw com interpolação/concatenação. Use bindings: whereRaw('col = ?', [$v])."
+    severity: ERROR
+    languages: [php]
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+
+  - id: laravel-mass-assignment-request-all
+    pattern-either:
+      - pattern: $M::create($REQ->all())
+      - pattern: $M->update($REQ->all())
+      - pattern: $M->fill($REQ->all())
+      - pattern: $M->forceFill($REQ->all())
+      - pattern: $M::updateOrCreate(..., $REQ->all())
+      - pattern: $M::create(request()->all())
+      - pattern: $M->update(request()->all())
+    message: "Mass assignment com all(). Use $request->validated() ou $request->only([...])."
+    severity: WARNING
+    languages: [php]
+    metadata:
+      cwe: "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+
+  - id: laravel-guarded-empty
+    pattern: protected $guarded = [];
+    message: "Model sem proteção de mass assignment ($guarded vazio). Defina $fillable."
+    severity: WARNING
+    languages: [php]
+    metadata:
+      cwe: "CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+
+  - id: laravel-unserialize-request
+    pattern-either:
+      - pattern: unserialize($REQ->input(...))
+      - pattern: unserialize($REQ->get(...))
+      - pattern: unserialize(request(...))
+      - pattern: unserialize($_GET[...])
+      - pattern: unserialize($_POST[...])
+      - pattern: unserialize($_COOKIE[...])
+    message: "unserialize de entrada do usuário (object injection / RCE via gadget chains)."
+    severity: ERROR
+    languages: [php]
+    metadata:
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+
+  - id: laravel-debug-function
+    pattern-either:
+      - pattern: dd(...)
+      - pattern: dump(...)
+      - pattern: phpinfo()
+    message: "Função de debug no código (expõe dados/stack em produção)."
+    severity: WARNING
+    languages: [php]
+    metadata:
+      cwe: "CWE-489: Active Debug Code"
+      owasp: "A05:2021 - Security Misconfiguration"
+
+  - id: laravel-redirect-user-input
+    pattern-either:
+      - pattern: redirect($REQ->input(...))
+      - pattern: redirect()->to($REQ->input(...))
+      - pattern: redirect(request(...))
+      - pattern: redirect()->away($REQ->input(...))
+    message: "Redirect para URL vinda do usuário (open redirect). Valide contra uma allowlist."
+    severity: WARNING
+    languages: [php]
+    metadata:
+      cwe: "CWE-601: URL Redirection to Untrusted Site"
+      owasp: "A01:2021 - Broken Access Control"
+
+  # As tres regras abaixo vieram do ambiente Laravel anterior (appsec): as
+  # checagens proprias (laravel-scan.sh) deixam padroes de codigo para o
+  # Semgrep, para o mesmo achado nao ser contado duas vezes.
+  - id: laravel-blade-unescaped
+    pattern-regex: \{!!\s*.+?\s*!!\}
+    paths:
+      include: ["*.blade.php"]
+    message: "Blade {!! !!} imprime sem escape (XSS). Use {{ }} ou sanitize o HTML antes."
+    severity: WARNING
+    languages: [generic]
+    metadata:
+      cwe: "CWE-79: Cross-site Scripting"
+      owasp: "A03:2021 - Injection"
+      confidence: LOW
+
+  - id: laravel-env-outside-config
+    pattern: env(...)
+    paths:
+      exclude: ["config/", "tests/", "*.blade.php"]
+    message: "env() fora de config/ retorna null quando o config está em cache (config:cache) e pode desligar silenciosamente uma proteção. Leia via config()."
+    severity: WARNING
+    languages: [php]
+    metadata:
+      cwe: "CWE-1188: Insecure Default Initialization"
+      owasp: "A05:2021 - Security Misconfiguration"
+      confidence: HIGH
+
+  - id: laravel-csrf-disabled-all
+    pattern-regex: except\s*(:|=)\s*\[\s*['"]\*['"]
+    paths:
+      include: ["bootstrap/app.php", "app/Http/Middleware/"]
+    message: "Proteção CSRF desativada para todas as rotas."
+    severity: ERROR
+    languages: [php]
+    metadata:
+      cwe: "CWE-352: Cross-Site Request Forgery"
+      owasp: "A01:2021 - Broken Access Control"
+      confidence: HIGH

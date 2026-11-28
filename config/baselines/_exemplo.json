@@ -1,0 +1,27 @@
+{
+  "_doc": "Exemplo de baseline. Copie para config/baselines/<nome-do-alvo>.json (ex.: spirit-backend.json) ou para .secops-baseline.json na raiz do repositorio escaneado. Arquivos que comecam com _ nao sao carregados. Ver docs/TRIAGEM.md.",
+  "suppress": [
+    {
+      "tool": "ward",
+      "rule": "Bearer token hardcoded",
+      "path": "^resources/views/(scribe|scribe_admin)/",
+      "reason": "FP: exemplos de header Authorization gerados pela documentacao Scribe",
+      "by": "nome",
+      "date": "2026-11-05"
+    },
+    {
+      "tool": "gitleaks",
+      "rule": "^curl-auth-",
+      "path": "^resources/views/(scribe|scribe_admin)/",
+      "reason": "FP: exemplos de curl da documentacao Scribe",
+      "by": "nome",
+      "date": "2026-11-05"
+    },
+    {
+      "fingerprint": "ward|Debug bar or Clockwork left enabled|config/scribe.php",
+      "reason": "FP: chave 'enabled' do Scribe, nao e debugbar",
+      "by": "nome",
+      "date": "2026-11-05"
+    }
+  ]
+}

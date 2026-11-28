@@ -1,0 +1,73 @@
+#!/bin/bash
+# SecOps pre-commit hook
+# Instalar: cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+
+echo "[SecOps] Pre-commit security checks..."
+
+FAILED=0
+
+# Gitleaks (staged files)
+echo "[1/4] Gitleaks..."
+docker run --rm -v "$(pwd):/src" zricethezav/gitleaks:latest protect --source /src --staged 2>/dev/null
+if [ $? -ne 0 ]; then
+  echo "Secrets detectados! Commit bloqueado."
+  FAILED=1
+fi
+
+# Semgrep (staged files only)
+echo "[2/4] Semgrep (quick)..."
+STAGED=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(py|js|ts|go|java|rb|php)$')
+if [ -n "$STAGED" ]; then
+  # Converter paths relativos para /src/path dentro do container
+  CONTAINER_PATHS=$(echo "$STAGED" | sed 's|^|/src/|' | tr '\n' ' ')
+  docker run --rm -v "$(pwd):/src" semgrep/semgrep:latest \
+    semgrep scan --config auto --severity ERROR --error $CONTAINER_PATHS 2>/dev/null
+  if [ $? -ne 0 ]; then
+    echo "Vulnerabilidades críticas encontradas!"
+    FAILED=1
+  fi
+fi
+
+# Audit .env
+echo "[3/4] Verificando .env..."
+if git diff --cached --name-only | grep -E '\.env$|\.env\.' | grep -qvE '\.env\.example$'; then
+  echo "Tentativa de commitar arquivo .env!"
+  FAILED=1
+fi
+
+# Laravel: so as linhas ADICIONADAS neste commit (nao trava por divida antiga)
+if [ -f artisan ]; then
+  echo "[4/4] Laravel - exposições e padrões inseguros..."
+  laravel_block() { # laravel_block <regex> <arquivos (grep -E)> <mensagem>
+    local files hits
+    files=$(git diff --cached --name-only --diff-filter=ACM | grep -E "$2")
+    [ -n "$files" ] || return 0
+    hits=$(git diff --cached -U0 --diff-filter=ACM -- $files 2>/dev/null \
+      | awk '/^\+\+\+ b\//{f=substr($0,7)} /^@@/{split($3,a,/[+,]/); n=a[2]; next} /^\+[^+]/{print f":"n": "substr($0,2); n++} /^ /{n++}' \
+      | grep -E "$1")
+    if [ -n "$hits" ]; then
+      echo "  $3"; echo "$hits" | sed 's/^/    /' | head -10
+      FAILED=1
+    fi
+  }
+  laravel_block "view\(\s*['\"]welcome['\"]|Route::view\([^,]+,\s*['\"]welcome['\"]" '^routes/' "Rota servindo o template padrão do Laravel (welcome):"
+  laravel_block "\b(phpinfo|dd|dump|var_dump)\s*\(" '^routes/' "Função de debug em arquivo de rotas:"
+  laravel_block "^\s*APP_DEBUG\s*=\s*true" '\.env' "APP_DEBUG=true em arquivo de ambiente:"
+  laravel_block "\\\$guarded\s*=\s*\[\s*\]" '\.php$' "\$guarded = [] (mass assignment liberado):"
+  laravel_block "(whereRaw|orWhereRaw|orderByRaw|selectRaw|havingRaw|DB::raw|DB::select|DB::statement)\(\s*\"[^\"]*\\\$" '\.php$' "SQL raw com variável interpolada (use bindings ?):"
+  laravel_block "Gate::define\(\s*['\"]view(Telescope|Horizon|Pulse)['\"].*return\s+true" '\.php$' "Gate de painel liberado (return true):"
+  if git diff --cached --name-only --diff-filter=A | grep -E '^public/' | grep -qvE '^public/(build|index\.php)'; then
+    echo "  Arquivo novo em public/ (servido sem autenticação) — confirme que é intencional:"
+    git diff --cached --name-only --diff-filter=A | grep -E '^public/' | grep -vE '^public/(build|index\.php)' | sed 's/^/    /' | head -10
+    FAILED=1
+  fi
+fi
+
+if [ $FAILED -ne 0 ]; then
+  echo ""
+  echo "Commit bloqueado por falhas de segurança."
+  echo "   Use 'git commit --no-verify' para ignorar (não recomendado)."
+  exit 1
+fi
+
+echo "Checks passaram."
